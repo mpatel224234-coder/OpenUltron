@@ -51,8 +51,11 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android SDK platform and NDK
-        run: sdkmanager "platforms;android-37" "ndk;27.2.12479018"
+      - name: Install Android SDK preview platform 37
+        run: sdkmanager --channel=3 "platforms;android-37"
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
 
       - name: Set up Rust for Android
         uses: dtolnay/rust-toolchain@stable
