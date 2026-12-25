@@ -11,6 +11,7 @@ import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusa
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
 import { monthStats } from '../lib/supportStats';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
+import { phoneIdleRemainingMs } from '../lib/phone-idle';
 import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
@@ -597,6 +598,8 @@ export function UltronPage() {
   const ctxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const phoneEarsRef = useRef(false); // Android: mic on (the phone's own recognizer)
+  const phoneLastVoiceAtRef = useRef(0);
+  const phoneIdleTimerRef = useRef<number | null>(null);
   const resumeRef = useRef<() => void>(() => {});
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const pcmRef = useRef<Ring | null>(null); // the last 20 s of mic audio, for the voice check
@@ -912,10 +915,25 @@ export function UltronPage() {
       // Android: the phone's recognizer, one sentence at a time, while the mic is on.
       if (!phoneEarsRef.current) return go('idle');
       go('listening');
+      // Empty recognizer callbacks must not restart this absolute inactivity deadline.
+      if (phoneIdleTimerRef.current !== null) window.clearTimeout(phoneIdleTimerRef.current);
+      phoneIdleTimerRef.current = window.setTimeout(() => {
+        phoneIdleTimerRef.current = null;
+        if (!phoneEarsRef.current) return;
+        phoneEarsRef.current = false;
+        stopNative();
+        go('idle');
+        setLog((l) => [...l, { role: 'system', text: 'Listening paused after 2 minutes without voice input. Tap the core to turn listening on again.' }]);
+      }, phoneIdleRemainingMs(phoneLastVoiceAtRef.current));
       void listenOnce(settingsRef.current.lang).then(
         (said) => {
           if (!phoneEarsRef.current || phaseRef.current !== 'listening') return;
           if (!said) return resumeRef.current();
+          phoneLastVoiceAtRef.current = Date.now();
+          if (phoneIdleTimerRef.current !== null) {
+            window.clearTimeout(phoneIdleTimerRef.current);
+            phoneIdleTimerRef.current = null;
+          }
           // The phone's recognizer gives no audio to check: refused while a yes is pending (#81).
           void checkNoAudio().then((v) => {
             if (v.owner) return heardRef.current(said);
@@ -925,6 +943,8 @@ export function UltronPage() {
         },
         (e) => {
           phoneEarsRef.current = false;
+          if (phoneIdleTimerRef.current !== null) window.clearTimeout(phoneIdleTimerRef.current);
+          phoneIdleTimerRef.current = null;
           go('idle');
           setLog((l) => [...l, { role: 'system', text: `Microphone: ${(e as Error)?.message ?? e}` }]);
         },
@@ -1485,6 +1505,9 @@ export function UltronPage() {
   }, [orbBeat, resume, say]);
 
   const stopMic = useCallback(() => {
+    phoneEarsRef.current = false;
+    if (phoneIdleTimerRef.current !== null) window.clearTimeout(phoneIdleTimerRef.current);
+    phoneIdleTimerRef.current = null;
     void stopRecorder();
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
@@ -1511,7 +1534,13 @@ export function UltronPage() {
       resume();
     } else if (onPhone()) {
       phoneEarsRef.current = !phoneEarsRef.current;
-      if (!phoneEarsRef.current) stopNative();
+      if (phoneEarsRef.current) {
+        phoneLastVoiceAtRef.current = Date.now();
+      } else {
+        if (phoneIdleTimerRef.current !== null) window.clearTimeout(phoneIdleTimerRef.current);
+        phoneIdleTimerRef.current = null;
+        stopNative();
+      }
       resume();
     } else if (streamRef.current) stopMic();
     else void startMic();
