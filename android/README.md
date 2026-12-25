@@ -78,6 +78,11 @@ The phone looks things up itself, with any AI, Gemma too: "weather in Pune", "wh
   Other questions go only to your AI.
 - What you asked it to remember stays on the phone and is given to your AI with each question. Passwords, codes
   and card numbers are never kept.
+- Phone listening automatically switches off after 2 minutes without recognized voice input. Tap the core
+  to turn it on again. Empty/no-speech recognizer callbacks do not reset this timer.
+- The current Android wake phrase works only while Ultron is open and its microphone loop is active. It is not
+  an always-on, screen-off wake-word service; that needs a dedicated foreground microphone service, a persistent
+  notification and an on-device wake-word detector, with the required Android permissions.
 
 ## Pilot (Android 11 or newer)
 
